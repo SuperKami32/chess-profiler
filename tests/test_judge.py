@@ -246,3 +246,23 @@ def test_mate_in_one_is_never_searched_again(monkeypatch):
     asked = fake_evaluate(monkeypatch, {(16, "owner"): (0.99, 1), (16, "other"): (0.99, 1)})
     assert not judge_move(None, make_drill(NOISE_FEN, "d1d5", mate_in=1), NOISE_FEN, "e1f1").passed
     assert set(asked) == {16}
+
+
+# --- A forcing reply that wins a piece by the settled line is dangerous ---
+
+def _after(fen, uci):
+    board = chess.Board(fen)
+    board.push_uci(uci)
+    return board.fen()
+
+
+@pytest.mark.parametrize("fen, played, worst", [
+    ("r5k1/2p2pbp/1pbp2p1/4p1N1/P5nP/BPP3P1/3PPP2/RN2K2R b Q - 1 16", "c6b5", "a4b5"),
+    ("4R3/3Q2rp/5pk1/3B1np1/8/8/PP5P/2R3K1 w - - 0 1", "c1c8", "g7d7"),
+])
+def test_safety_a_piece_won_by_the_best_reply_is_dangerous(sf, fen, played, worst):
+    after = _after(fen, played)
+    for win_before in (None, 0.5):
+        verdict = judge_safety(sf, after, None, win_before=win_before)
+        assert not verdict.correct and verdict.worst_reply_uci == worst
+        assert judge_safety(sf, after, worst, win_before=win_before).correct

@@ -6,7 +6,7 @@ from typing import NamedTuple
 import chess
 import chess.engine
 
-from src.scoring import DANGER, MATE_SCORE, PASS_TOLERANCE, QUIET_TOLERANCE, win_chance
+from src.scoring import DANGER, MATE_SCORE, MIN_GAIN, PASS_TOLERANCE, QUIET_TOLERANCE, win_chance
 
 CONFIRM_DEPTH = 16  # confirming drill candidates and judging answers
 RECHECK_DEPTH = 20  # a close call is searched again this deep
@@ -114,6 +114,24 @@ def _takes_material(board: chess.Board, move: chess.Move) -> bool:
     return victim_points > taker_points or not board.is_attacked_by(not board.turn, move.to_square)
 
 
+def _settled_gain(board: chess.Board, reply: chess.Move, pv: list[chess.Move]) -> int:
+    """Material the side playing `reply` nets by the line reply + pv, cut after the last quiet move."""
+    line = [reply, *pv[:8]]
+    probe = board.copy(stack=False)
+    steps = []  # (mover, points taken, was a capture)
+    for move in line:
+        taken = 0
+        if probe.is_capture(move):
+            victim = probe.piece_at(move.to_square)
+            taken = PIECE_POINTS.get(victim.piece_type, 0) if victim else 1
+        steps.append((probe.turn, taken, probe.is_capture(move)))
+        probe.push(move)
+    while len(steps) > 1 and steps[-1][2]:  # a line cut in the middle of a trade is not settled
+        steps.pop()
+    me = steps[0][0]
+    return sum(t if m == me else -t for m, t, _ in steps)
+
+
 def judge_safety(engine: chess.engine.SimpleEngine, fen_after: str,
                  answer_uci: str | None, win_before: float | None = None) -> SafetyVerdict:
     """Judge the answer to "what is the opponent's most dangerous check or capture?".
@@ -136,10 +154,11 @@ def judge_safety(engine: chess.engine.SimpleEngine, fen_after: str,
     in_check = board.is_check()
     forcing = [m for m in board.legal_moves if board.is_capture(m) or board.gives_check(m)]
     forcing_ucis = {m.uci() for m in forcing}
-    wins, mates = {}, set()
+    wins, mates, evals = {}, set(), {}
     for move in (board.legal_moves if in_check and win_before is None else forcing):
         board.push(move)
-        wins[move.uci()] = evaluate(engine, board, owner).win
+        evals[move.uci()] = evaluate(engine, board, owner)
+        wins[move.uci()] = evals[move.uci()].win
         if board.is_checkmate():
             mates.add(move.uci())
         board.pop()
@@ -159,10 +178,27 @@ def judge_safety(engine: chess.engine.SimpleEngine, fen_after: str,
     hurting = {uci: w for uci, w in wins.items()
                if uci in mates or (base - w >= DANGER and (extra is None or extra - w >= DANGER))}
     # the opponent's best reply, quiet or not (not searched when only mates are left)
-    best_play = evaluate(engine, board, owner).win if hurting.keys() - mates else None
+    def wins_piece(uci: str) -> bool:
+        """Best play for the opponent that takes a knight or more, has an engine line and nets
+        MIN_GAIN by the settled line, with no mate for the owner."""
+        move = chess.Move.from_uci(uci)
+        ev = evals[uci]
+        if ev.mate is not None and ev.mate > 0:
+            return False
+        return bool(ev.pv) and wins[uci] <= best_play + PASS_TOLERANCE and _settled_gain(board, move, ev.pv) >= MIN_GAIN
+
+    def takes_piece(uci: str) -> bool:  # a knight or bigger (en passant takes a pawn)
+        victim = board.piece_at(chess.Move.from_uci(uci).to_square)
+        return victim is not None and PIECE_POINTS.get(victim.piece_type, 0) >= 3
+
+    capture_ucis = [u for u in wins if takes_piece(u)]
+    best_play = evaluate(engine, board, owner).win if (hurting.keys() - mates) or capture_ucis else None
     dangerous = {uci: w for uci, w in hurting.items()
                  if uci in mates or w <= best_play + PASS_TOLERANCE
                  or _takes_material(board, chess.Move.from_uci(uci))}
+    for uci in capture_ucis:
+        if uci not in dangerous and wins_piece(uci):
+            dangerous[uci] = wins[uci]
     if not dangerous:
         return SafetyVerdict(answer_uci is None, None)
     worst_uci = min(dangerous, key=dangerous.get)

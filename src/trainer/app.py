@@ -453,11 +453,9 @@ def recheck_stored_drills(store: Store, engine, progress=None, helpers=()) -> in
 
 
 def _quit_all(engines) -> None:
-    for e in engines:
-        try:
-            e.quit()
-        except Exception:  # already gone
-            pass
+    from src.engine import close_engines
+
+    close_engines(engines)
 
 
 def run_trainer(username: str, port: int = 8765, depth: int = 12) -> int:

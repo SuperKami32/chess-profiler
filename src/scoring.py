@@ -21,6 +21,7 @@ QUIET_TOLERANCE = 0.10
 ALREADY_LOST = 0.15   # skip critical drills below this
 STILL_WINNING = 0.80  # a finish slips below this
 DANGER = 0.10
+MIN_GAIN = 2  # points of material a reply must net by the settled line to count as winning a piece
 
 
 def win_chance(cp: int) -> float:

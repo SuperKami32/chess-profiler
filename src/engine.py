@@ -124,6 +124,24 @@ def open_into(engines: list) -> None:
         raise KeyboardInterrupt
 
 
+def close_engines(engines) -> None:
+    """Quit every engine, holding Ctrl+C back until all are closed.
+
+    A Ctrl+C that lands while one engine quits would skip the rest and leave their
+    threads keeping the program alive. The stop is dropped: the caller is already
+    leaving. The handler is restored afterwards.
+    """
+    held = threading.current_thread() is threading.main_thread()
+    previous = signal.signal(signal.SIGINT, lambda signum, frame: None) if held else None
+    try:
+        for engine in list(engines):
+            with suppress(Exception):  # already gone
+                engine.quit()
+    finally:
+        if held:
+            signal.signal(signal.SIGINT, previous)
+
+
 def _score_to_cp(score: chess.engine.PovScore) -> int:
     """Convert a PovScore to centipawns from white's perspective.
 
@@ -417,9 +435,7 @@ def analyze_games(games: list, depth: int = 12, progress_callback=None,
                     pool.shutdown(wait=False, cancel_futures=True)
                     raise
     finally:
-        for engine in engines:
-            with suppress(chess.engine.EngineError):
-                engine.quit()
+        close_engines(engines)
 
     if skipped is not None:
         skipped.extend(urls[i] for i in sorted(unreadable))
