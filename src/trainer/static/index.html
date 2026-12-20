@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Chess trainer</title>
+  <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/chessboard.css">
+  <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/extensions/markers/markers.css">
+  <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/extensions/arrows/arrows.css">
+  <link rel="stylesheet" href="/static/vendor/cm-chessboard/assets/extensions/promotion-dialog/promotion-dialog.css">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the practice</a>
+  <header class="top">
+    <button type="button" class="brand" id="brand">Chess trainer</button>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section id="home" hidden aria-labelledby="home-title">
+      <h1 id="home-title">Today</h1>
+      <p id="new-games" class="quiet"></p>
+      <ul id="notices" class="notices"></ul>
+      <ol id="lessons" class="lessons"></ol>
+      <p id="session-note" class="quiet"></p>
+      <button type="button" id="start" class="primary big"></button>
+      <section id="progress-home" class="progress" aria-labelledby="progress-title" hidden>
+        <h2 id="progress-title">Your real games</h2>
+        <dl id="progress-list"></dl>
+        <details id="months" hidden>
+          <summary>Month by month</summary>
+          <ul id="months-list"></ul>
+        </details>
+      </section>
+    </section>
+
+    <section id="drill" hidden aria-label="Practice">
+      <div class="board-wrap">
+        <div id="board" role="group" aria-label="Chess board"></div>
+      </div>
+      <div class="panel">
+        <p id="progress" class="where"></p>
+        <p id="source" class="quiet"></p>
+        <p id="session-message" class="quiet" hidden></p>
+        <h1 id="prompt" tabindex="-1"></h1>
+        <div id="message" class="message" role="status" aria-live="polite"></div>
+        <div id="error" class="message error" role="alert" hidden>
+          <p id="error-text"></p>
+          <button type="button" id="retry" class="primary">Try again</button>
+        </div>
+        <div id="card" class="card" hidden>
+          <h2>Method</h2>
+          <ul id="card-list"></ul>
+        </div>
+        <div id="reveal" class="reveal" hidden></div>
+        <div id="actions" class="actions"></div>
+        <details class="typed" id="typed">
+          <summary>Type a move instead</summary>
+          <form id="typed-form" autocomplete="off">
+            <label for="typed-input">Your move</label>
+            <input id="typed-input" name="move" inputmode="text" autocapitalize="off"
+                   spellcheck="false" placeholder="Nf3, e2e4 or O-O">
+            <button type="submit">Play</button>
+          </form>
+        </details>
+      </div>
+    </section>
+
+    <section id="end" hidden aria-labelledby="end-title">
+      <h1 id="end-title" tabindex="-1"></h1>
+      <p id="end-message" class="quiet"></p>
+      <div id="end-summary" hidden>
+        <ul id="practised" class="practised"></ul>
+        <p id="tomorrow"></p>
+        <p class="habit"><span>For your next game</span><strong id="habit"></strong></p>
+      </div>
+      <button type="button" id="back" class="primary big">Back to start</button>
+    </section>
+  </main>
+
+  <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

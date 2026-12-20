@@ -22,7 +22,7 @@ def get_key_mistake(analysis: GameAnalysis, color: str) -> MoveAnalysis | None:
     player_moves = [m for m in analysis.moves if m.color == color and m.cp_loss > 0]
     if not player_moves:
         return None
-    return max(player_moves, key=lambda m: m.cp_loss)
+    return max(player_moves, key=lambda m: (m.win_loss, m.cp_loss))
 
 
 def generate_review(games: list[Game], analyses: list[GameAnalysis],
@@ -157,7 +157,7 @@ def generate_review_html(games: list[Game], analyses: list[GameAnalysis],
                 if mistake.fen:
                     board = chess.Board(mistake.fen)
                     board_html = chess.svg.board(board, size=200,
-                                                 flipped=color == "black",
+                                                 orientation=color == "white",
                                                  coordinates=True)
 
                 mistake_html = f"""

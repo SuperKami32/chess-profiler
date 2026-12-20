@@ -4,18 +4,19 @@ import requests
 
 BASE_URL = "https://api.chess.com/pub"
 HEADERS = {"User-Agent": "chess-profiler/0.1"}
+TIMEOUT = 20  # seconds per request
 
 
 def get_archives(username: str) -> list[str]:
     """Return list of monthly archive URLs for a player."""
-    resp = requests.get(f"{BASE_URL}/player/{username}/games/archives", headers=HEADERS)
+    resp = requests.get(f"{BASE_URL}/player/{username}/games/archives", headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
     return resp.json()["archives"]
 
 
 def get_games(archive_url: str) -> list[dict]:
     """Fetch all games from a single monthly archive URL."""
-    resp = requests.get(archive_url, headers=HEADERS)
+    resp = requests.get(archive_url, headers=HEADERS, timeout=TIMEOUT)
     resp.raise_for_status()
     return resp.json()["games"]
 

@@ -7,6 +7,13 @@ dependencies = [
     "requests>=2.31",
     "python-dotenv>=1.0",
     "chess>=1.10",
+    "flask>=3.1,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "playwright>=1.45",
 ]
 
 [project.scripts]
@@ -14,3 +21,12 @@ chess-profiler = "src.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["src*"]
+
+[tool.setuptools.package-data]
+"src.trainer" = ["static/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "engine: needs the Stockfish binary (skipped when it is missing)",
+]

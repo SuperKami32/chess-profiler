@@ -18,14 +18,14 @@ def _board_svg(fen: str, best_move_san: str | None = None, size: int = 320) -> s
     arrows = []
     if best_move_san:
         move = board.parse_san(best_move_san)
-        arrows = [chess.svg.Arrow(move.from_square, move.to_square, color="#22c55e")]
+        arrows = [(move.from_square, move.to_square)]
 
     return chess.svg.board(
         board,
         size=size,
         arrows=arrows,
         coordinates=True,
-        flipped=board.turn == chess.BLACK,
+        orientation=board.turn,
     )
 
 

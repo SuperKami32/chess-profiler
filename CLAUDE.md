@@ -23,6 +23,11 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 .venv/bin/python -m src.cli <username> --review              # daily review (yesterday, implies --analyze)
 .venv/bin/python -m src.cli <username> --review 2025.02.02   # review a specific date
 .venv/bin/python -m src.cli <username> --prep <opponent>     # opponent scouting report
+.venv/bin/python -m src.cli <username> --train               # daily practice trainer on http://localhost:8765
+.venv/bin/python -m src.cli <username> --train --port 9000   # other port (the next nine are tried if busy)
+.venv/bin/pip install -e '.[dev]'                            # pytest and playwright (once)
+.venv/bin/playwright install chromium                        # browser tests (once)
+.venv/bin/pytest                                             # full suite (engine tests need Stockfish)
 ```
 
 ## Architecture
@@ -39,7 +44,10 @@ Pipeline: **API fetch → Game model → Profiler → CLI output**
 - `src/openings.py` — Opening recommendations: identifies problem openings (high frequency, low win rate) and strengths. Generates specific study suggestions.
 - `src/review.py` — Daily review mode. Filters games by date, shows result + key mistake per game, identifies the pattern across the day's games. Text and HTML output.
 - `src/prep.py` — Opponent prep. Fetches an opponent's games, profiles their openings/weaknesses by color, compares accuracy, generates specific recommendations for what to play.
-- `src/cli.py` — Argparse entry point, wires the pipeline together. Flags: `-n` months, `-f` format, `-o` save, `--analyze`, `--depth`, `--puzzles`, `--review`, `--prep`.
+- `src/scoring.py` — Win chance formula and shared thresholds for the trainer (BIG_MISTAKE, PASS_TOLERANCE, ...). The engine cache is versioned; old or damaged files are redone.
+- `src/archive.py` — Saved raw games in `data/raw/<user>.json`; `sync_games()` fetches new months and works offline from the copy.
+- `src/trainer/` — The personal trainer (`--train`). `drills.py` turns analysed games into drills (find, quiet, replay, finish, basic mates); `judge.py` judges moves with Stockfish at depth 16; `explain.py` writes only provable sentences and method cards; `store.py` is SQLite (`data/trainer.db`) with review days 1, 3, 7, 21, 60; `session.py` builds the 10-item session and lessons; `runner.py` is the state machine for one item; `progress.py` measures real-game results (mate in one taken, wins from +5, big mistakes) against the baselines; `app.py` is the Flask server on 127.0.0.1 that owns all rules and state (the browser never gets the answer early); `static/` is the page with vendored cm-chessboard. Tests: `tests/`, browser tests in `tests/e2e/`.
+- `src/cli.py` — Argparse entry point, wires the pipeline together. Flags: `-n` months, `-f` format, `-o` save, `--analyze`, `--depth`, `--puzzles`, `--review`, `--prep`, `--train`, `--port`.
 
 ## Chess.com API
 
@@ -55,3 +63,9 @@ Game objects include: `white`/`black` (username, rating, result), `time_class`, 
 - `.env` — secrets (gitignored)
 - `data/raw/`, `data/processed/` — cached game data (gitignored)
 - Stockfish binary at `/usr/games/stockfish` (system-installed)
+- `data/raw/`, `data/trainer.db` — saved games and trainer state (gitignored). Run test sessions with a temporary working directory, not the real `data/`. The analysis cache is the exception: `src/engine.py` always writes to the repository's `data/processed/` (safe, it is versioned and can be rebuilt).
+
+## Licences
+
+- python-chess is GPL-3.0-or-later: it matters if the app is ever distributed.
+- cm-chessboard 8.15.8 (MIT) is vendored in `src/trainer/static/vendor/`; its LICENSE stays with it. Piece images are CC BY-SA 3.0; keep `src/trainer/static/CREDITS.md`. Do not ship `staunty.svg` (CC BY-NC-SA).

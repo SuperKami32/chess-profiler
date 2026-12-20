@@ -73,7 +73,7 @@ class Profile:
     blunder_phase: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     # "opening" (moves 1-10), "middlegame" (11-25), "endgame" (26+)
     worst_blunders: list[dict] = field(default_factory=list)
-    # [{move_number, color, move_san, cp_loss, blunder_type, best_move, game_url, fen}, ...]
+    # [{move_number, color, move_san, cp_loss, win_loss, blunder_type, best_move, game_url, fen}, ...]
 
     def avg_accuracy(self) -> float | None:
         return self.accuracy_sum / self.accuracy_count if self.accuracy_count else None
@@ -188,6 +188,7 @@ def enrich_with_analysis(profile: Profile, analyses: list, games: list[Game]):
                 "color": b.color,
                 "move_san": b.move_san,
                 "cp_loss": b.cp_loss,
+                "win_loss": b.win_loss,
                 "blunder_type": b.blunder_type,
                 "best_move": b.best_move_san,
                 "game_url": analysis.game_url,
@@ -195,7 +196,7 @@ def enrich_with_analysis(profile: Profile, analyses: list, games: list[Game]):
             })
 
     # Keep the 10 worst blunders
-    all_blunders.sort(key=lambda x: x["cp_loss"], reverse=True)
+    all_blunders.sort(key=lambda x: (x["win_loss"], x["cp_loss"]), reverse=True)
     profile.worst_blunders = all_blunders[:10]
 
 
