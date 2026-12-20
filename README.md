@@ -17,9 +17,26 @@ install at `/usr/games/stockfish`) and builds practice positions. With about 240
 the practice-position step took about 5 minutes on a 16-core computer (longer with fewer
 cores), and each step shows a count; later runs only scan new games. Ctrl+C is safe: games already scanned
 and practice positions already made are kept, and the next run carries on from there. The page opens on 127.0.0.1 only. A session is
-10 items: 3 warm-ups, 6 main (positions where you missed something, quiet positions, a
-replay of a real mistake) and 1 finish. Your place is saved, so a refresh brings the
-same position back. Review dates and progress are kept in `data/trainer.db`.
+10 items, or 12 once opening positions exist: 3 warm-ups, up to 2 opening items, 6 main
+(positions where you missed something, quiet positions, a replay of a real mistake) and
+1 finish. Your place is saved, so a refresh brings the same position back. Review dates
+and progress are kept in `data/trainer.db`.
+
+### Openings: keep or react
+
+When an opponent leaves the usual path against your setup (the Catalan as White, the
+Pirc as Black), an opening item asks "Keep your setup or react?" and then "Which move?".
+The answer to the first question is fixed by the engine, never by opinion, and the item
+is taken from your own games (the first start scans every saved game once, about 90
+positions, so it takes longer; after that only new games are scanned). When the item
+ends, a short reply card for that opponent move is shown with your own record against it.
+
+The same cards are on a printable page, **Before-game sheet**, at
+`http://localhost:8765/sheet` (linked from the home screen and from each card). It
+prints black on white, two A4 pages. It is for reading before a game, not during it:
+using notes in a Chess.com game breaks its fair-play rules. Card text is in
+`src/trainer/openings_cards.py`; each line carries an evidence label (engine check,
+measured in your games, your own statement, or coach's advice, which is not proven).
 
 Without internet the saved games are used. Other commands (`--analyze`, `--review`,
 `--prep`, reports) work as before; see `CLAUDE.md`.

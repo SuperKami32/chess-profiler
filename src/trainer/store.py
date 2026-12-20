@@ -7,7 +7,7 @@ from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 
-from src.trainer.drills import Drill
+from src.trainer.drills import Drill, needs_recheck
 
 SCHEMA_VERSION = 2  # 2 added the meta table
 
@@ -306,6 +306,23 @@ class Store:
     def games_seen(self) -> set[str]:
         with self._lock:
             return {r["url"] for r in self._db.execute("SELECT url FROM seen_games")}
+
+
+def drop_from_saved_session(store: Store) -> None:
+    """Take drills that are retired or gone from the store out of the places the saved
+    session has not reached yet (whichever run dropped them)."""
+    saved = store.load_session()
+    if not saved or saved.get("done") or "index" not in saved:
+        return
+    live = {d.id for d in store.all_drills()}
+    # only drills of a rechecked kind can have been dropped: basic mates and finishes stay
+    keep = saved["items"][:saved["index"] + 1] + [
+        i for i in saved["items"][saved["index"] + 1:]
+        if i["drill"]["id"] in live or not needs_recheck(Drill(**i["drill"]))]
+    if len(keep) != len(saved["items"]):
+        saved["items"] = keep
+        saved["version"] += 1
+        store.save_session(saved)
 
 
 def _drill(row) -> Drill:

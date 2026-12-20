@@ -21,13 +21,15 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import chess.engine
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 
-from src.trainer import runner
+from src.trainer import openings, runner
 from src.engine import EngineMissing
 from src.trainer.drills import DRILL_RULES, Drill, needs_recheck, still_valid
+from src.trainer.openings_cards import CARDS
 from src.trainer.session import SESSION_SIZE, _TITLES, _count_text, _pos, build_session
-from src.trainer.store import Store, StoreError
+from src.trainer.sheet import render_sheet
+from src.trainer.store import Store, StoreError, drop_from_saved_session
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 DATA_DIR = "data"
@@ -36,6 +38,8 @@ HABITS = {
     "safe": "Before every move, ask what the other side can take or check afterwards.",
     "convert": "When you are winning, leave the enemy king a square to move to "
                "until the move that gives checkmate.",
+    "opening": "When your opponent leaves the usual path, check what their move attacks "
+               "before your next setup move.",
 }
 
 
@@ -47,6 +51,7 @@ class TrainerState:
     progress: object | None = None  # a src.trainer.progress.Progress
     new_games: int = 0
     notices: list[str] = field(default_factory=list)
+    records: dict = field(default_factory=dict)  # opening card key -> openings.Record, from the games
     today: Callable[[], date] = date.today
     rng: random.Random = field(default_factory=random.Random)
     engine_factory: Callable[[], chess.engine.SimpleEngine] | None = None
@@ -74,13 +79,14 @@ class EngineGuard:
                 return call(self.engine)
 
 
-def _view_of(session: dict, store: Store, today: date) -> dict:
+def _view_of(session: dict, store: Store, today: date, records: dict | None = None) -> dict:
     total = len(session["items"])
     if session["done"] or session["stopped"]:
         done = {
             "title": "Saved" if session["stopped"] else "Done", "prompt": "", "fen": None,
             "orientation": "white", "legal": {}, "promotions": [], "last_move": None,
-            "source": "", "phase": "done", "tone": "good", "card": None, "actions": [],
+            "source": "", "phase": "done", "tone": "good", "card": None, "card_title": None,
+            "card_link": None, "actions": [],
             "reveal": None, "index": total if session["done"] else session["index"] + 1,
         }
         if session["stopped"]:
@@ -92,7 +98,7 @@ def _view_of(session: dict, store: Store, today: date) -> dict:
         view = done
     else:
         item = session["items"][session["index"]]
-        view = runner.view(item, session["state"])
+        view = runner.view(item, session["state"], records)
         view["index"] = session["index"] + 1
     view["total"] = total
     view["version"] = session["version"]
@@ -159,7 +165,7 @@ def _fresh_session(store: Store, state: TrainerState, today: date, saved: dict |
         session["items"].insert(0, carried)
         if session.get("message") and "no practice positions" not in session["message"]:
             session["message"] = (_count_text(len(session["items"]))
-                                  if len(session["items"]) < SESSION_SIZE else None)
+                                  if len(session["items"]) < session.get("size", SESSION_SIZE) else None)
     session.update(
         index=0, version=(saved or {}).get("version", 0) + 1, results=[], stopped=False,
         done=False, state=runner.new_state(session["items"][0]),
@@ -254,6 +260,10 @@ def create_app(store: Store, engine, username: str, state: TrainerState | None =
     def index():
         return send_from_directory(app.static_folder, "index.html")
 
+    @app.get("/sheet")
+    def sheet():
+        return Response(render_sheet(state.records), mimetype="text/html")
+
     @app.get("/api/home")
     def home():
         day = today()
@@ -289,7 +299,7 @@ def create_app(store: Store, engine, username: str, state: TrainerState | None =
                     session["stopped"] = False
                     session["version"] += 1
                     store.save_session(session)
-            return jsonify(_view_of(session, store, day))
+            return jsonify(_view_of(session, store, day, state.records))
 
     @app.get("/api/session")
     def current_session():
@@ -297,7 +307,7 @@ def create_app(store: Store, engine, username: str, state: TrainerState | None =
             session = running_session()
             if session is None:
                 return jsonify(error="No session has been started today."), 404
-            return jsonify(_view_of(session, store, today()))
+            return jsonify(_view_of(session, store, today(), state.records))
 
     @app.post("/api/session/act")
     def act():
@@ -315,11 +325,11 @@ def create_app(store: Store, engine, username: str, state: TrainerState | None =
                 return jsonify(error="No session has been started today."), 404
             if version != session["version"]:
                 return jsonify(error="This page is out of date.",
-                               view=_view_of(session, store, day)), 409
+                               view=_view_of(session, store, day, state.records)), 409
             try:
                 updated = guard.run(lambda eng: _carry_out(eng, session, action, uci))
             except runner.ActionError as e:
-                return jsonify(error=str(e), view=_view_of(session, store, day)), 400
+                return jsonify(error=str(e), view=_view_of(session, store, day, state.records)), 400
             except (chess.engine.EngineError, OSError, EngineMissing):
                 return jsonify(error="The chess engine stopped working. Try again."), 503
             pending = _pending_result(updated)
@@ -332,7 +342,7 @@ def create_app(store: Store, engine, username: str, state: TrainerState | None =
                     store.record_and_save(None, day, False, False, None, updated)
             except sqlite3.Error:  # the page adds "Nothing was changed." to server errors
                 return jsonify(error="Your progress could not be saved."), 500
-            return jsonify(_view_of(updated, store, day))
+            return jsonify(_view_of(updated, store, day, state.records))
 
     return app
 
@@ -365,23 +375,6 @@ def _skipped_text(count: int, what: str) -> str:
 def _print_urls(urls) -> None:
     for url in urls:
         print(f"  {url}")
-
-
-def _drop_from_saved_session(store: Store) -> None:
-    """Take drills that are retired or gone from the store out of the places the saved
-    session has not reached yet (whichever run dropped them)."""
-    saved = store.load_session()
-    if not saved or saved.get("done") or "index" not in saved:
-        return
-    live = {d.id for d in store.all_drills()}
-    # only drills of a rechecked kind can have been dropped: basic mates and finishes stay
-    keep = saved["items"][:saved["index"] + 1] + [
-        i for i in saved["items"][saved["index"] + 1:]
-        if i["drill"]["id"] in live or not needs_recheck(Drill(**i["drill"]))]
-    if len(keep) != len(saved["items"]):
-        saved["items"] = keep
-        saved["version"] += 1
-        store.save_session(saved)
 
 
 def pending_rechecks(store: Store) -> list:
@@ -444,7 +437,7 @@ def recheck_stored_drills(store: Store, engine, progress=None, helpers=()) -> in
     pool.shutdown()
     if todo and progress:
         print()
-    _drop_from_saved_session(store)
+    drop_from_saved_session(store)
     store.set_meta("drill_rules", str(DRILL_RULES))  # not set when interrupted: the next run resumes
     if dropped:
         print(f"Removed {dropped} saved practice position{'s' if dropped != 1 else ''} "
@@ -527,8 +520,9 @@ def run_trainer(username: str, port: int = 8765, depth: int = 12) -> int:
             try:
                 # one set of helper engines for both jobs, opened one at a time so that a
                 # stop in the middle closes the ones already open
+                to_scan = openings.unscanned(store, synced.games, username)
                 for _ in range(min(MAX_WORKERS, os.cpu_count() or 1,
-                                   max(len(fresh), len(pending_rechecks(store)))) - 1):
+                                   max(len(fresh), len(pending_rechecks(store)), len(to_scan))) - 1):
                     open_into(helpers)
                 recheck_stored_drills(store, engine, progress=lambda i, n: print(
                     f"\r  Checking saved practice positions: {i}/{n}", end="", flush=True),
@@ -547,6 +541,16 @@ def run_trainer(username: str, port: int = 8765, depth: int = 12) -> int:
                     make_drills(fresh, analyses, username, engine, extra_engines=helpers,
                                 on_game=save_game)
                     print()
+                if to_scan:  # opening positions: every game the first time, then only new ones
+                    print(f"Finding opening positions in {len(to_scan)} games...")
+                    found = openings.scan_games(
+                        store, engine, synced.games, analyses, username, extra_engines=helpers,
+                        progress=lambda i, n: print(f"\r  Opening positions: {i}/{n}", end="", flush=True))
+                    print()
+                    if found.skipped:
+                        notices.append(_skipped_text(len(found.skipped), "scanned for openings"))
+                        print(notices[-1])
+                        _print_urls(found.skipped)
             except BaseException:  # closing the engines cuts off work still being done
                 logging.getLogger("asyncio").setLevel(logging.CRITICAL)  # and asyncio would report each
                 raise
@@ -561,6 +565,7 @@ def run_trainer(username: str, port: int = 8765, depth: int = 12) -> int:
             lessons=lessons(drills, analyses, synced.games, username),
             progress=measure(synced.games, analyses, username),
             new_games=len(synced.new_urls), notices=notices, engine_factory=_open_engine,
+            records={key: openings.record(key, synced.games, username) for key in CARDS},
         )
         app = create_app(store, engine, username, trainer)
         server, bound = _port_server(app, port)

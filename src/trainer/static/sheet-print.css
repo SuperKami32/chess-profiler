@@ -1,0 +1,33 @@
+/* Printing the before-game sheet: black on white, no board images, two A4 pages at most. */
+
+@page { size: A4; margin: 10mm; }
+
+html, body { background: #fff; color: #000; }
+body.sheet { font-size: 7pt; line-height: 1.2; padding: 0; color: #000; }
+.sheet * { color: #000 !important; background: none !important; box-shadow: none !important; }
+.back, .skip { display: none; }
+.sheet-top h1 { font-size: 14pt; margin: 0 0 2pt; }
+.sheet-top p { margin: 0 0 3pt; }
+.sheet-top, .sheet main, .sheet-foot { max-width: none; }
+.side { font-size: 7.5pt; margin: 4pt 0 2pt; letter-spacing: 0; }
+.sheet main { column-count: 2; column-gap: 7mm; }
+.sheet section { display: block; }
+.sheet .card {
+  break-inside: avoid;
+  page-break-inside: avoid;
+  border: 0.5pt solid #000;
+  border-radius: 0;
+  margin: 0 0 3pt;
+  padding: 2pt 4pt;
+}
+.sheet .card h2 { font-size: 9pt; margin: 0; }
+.sheet .card h3 { font-size: 6.5pt; margin: 2pt 0 0; }
+.sheet .card ul, .sheet .card ol { padding-left: 11pt; }
+.sheet .card li { margin: 0.5pt 0; }
+.sheet .applies { margin: 0; }
+.sheet .record { margin-top: 3pt; }
+.sheet .label { font-size: 5.5pt; }
+.sheet .more { display: none; }       /* the extra examples and traps stay on screen only */
+.sheet-foot { margin-top: 3pt; font-size: 6.5pt; }
+.sheet-foot p { margin: 0; }
+img, svg, canvas, .cm-chessboard, .board-wrap { display: none !important; }

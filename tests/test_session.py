@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import pytest
 
 from src.trainer.drills import BASIC_MATES, Drill
-from src.trainer.session import SESSION_SIZE, build_session, lessons
+from src.trainer.session import OPENING_ITEMS, SESSION_SIZE, build_session, lessons
 from src.trainer.store import Store
 from tests.trainer_helpers import make_game, pgn_from_fen
 
@@ -71,10 +71,11 @@ def ids(session, stage):
     return [i["drill"]["id"] for i in session["items"] if i["stage"] == stage]
 
 
-def test_full_session_is_ten_items_in_order(store):
+def test_full_session_without_opening_drills_is_ten_items_in_order(store):
     full_pool(store)
     s = build_session(store, DAY, random.Random(1))
-    assert len(s["items"]) == SESSION_SIZE == 10
+    assert SESSION_SIZE == 12 and OPENING_ITEMS == 2
+    assert len(s["items"]) == SESSION_SIZE - OPENING_ITEMS == s["size"] == 10
     assert [i["stage"] for i in s["items"]] == ["warmup"] * 3 + ["main"] * 6 + ["finish"]
     assert s["message"] is None
     assert kinds(s, "warmup") == ["find"] * 3
@@ -495,3 +496,92 @@ def test_a_lost_piece_with_no_recapture_is_named():
 def test_a_lost_pawn_is_not_named():
     fen = "4k3/8/8/8/8/5n2/3P4/4K3 w - - 0 1"
     assert lost_detail(fen, "e1f1", "f3d2", "f1e1").startswith("left a piece to be taken")
+
+
+# --- Opening items ---
+
+def opening(n, answer, day="2026-12-01", fen=None):
+    base = drill(n, "opening", skill="opening", point="none", day=day, fen=fen)
+    return replace(base, id=f"opening{n}", mate_in=None, best_uci="a1a8",
+                   opening={"answer": answer, "card": "W_e5", "moment": "deviation",
+                            "setup": "g1f3" if answer != "none" else None,
+                            "loss": 0.02 if answer == "keep" else 0.2 if answer == "react" else None,
+                            "last": None, "depth": 16})
+
+
+def attempted(store, drills, due_day):
+    """Store drills as already tried, due on `due_day`."""
+    store.add_drills(drills)
+    for d in drills:
+        store.record(d.id, DAY - timedelta(days=30), False, False, None)
+    with store._lock, store._db:
+        store._db.execute("UPDATE drills SET due = ? WHERE kind = 'opening'", (due_day.isoformat(),))
+
+
+def opening_answers(s):
+    return [i["drill"]["opening"]["answer"] for i in s["items"] if i["stage"] == "opening"]
+
+
+def test_session_with_opening_drills_has_two_after_the_warmups(store):
+    full_pool(store)
+    store.add_drills([opening(i, "keep" if i % 2 else "react") for i in range(6)])
+    s = build_session(store, DAY, random.Random(1))
+    assert len(s["items"]) == SESSION_SIZE == s["size"] == 12 and s["message"] is None
+    assert [i["stage"] for i in s["items"]] == ["warmup"] * 3 + ["opening"] * 2 + ["main"] * 6 + ["finish"]
+    assert not any(i["safety"] for i in s["items"] if i["stage"] == "opening")
+
+
+def test_two_opening_items_are_one_keep_and_one_react_when_both_exist(store):
+    store.add_drills([opening(1, "keep", day="2026-12-05"), opening(2, "keep", day="2026-12-04"),
+                      opening(3, "react", day="2026-11-01"), opening(4, "none", day="2026-12-03")])
+    s = build_session(store, DAY, random.Random(1))
+    assert sorted(opening_answers(s)) == ["keep", "react"]
+
+
+def test_a_move_only_item_fills_the_place_when_there_is_only_one_kind(store):
+    store.add_drills([opening(1, "keep", day="2026-12-05"), opening(2, "keep", day="2026-12-04"),
+                      opening(3, "none", day="2026-11-01")])
+    s = build_session(store, DAY, random.Random(1))
+    assert sorted(opening_answers(s)) == ["keep", "none"]
+
+
+def test_two_of_the_same_kind_when_nothing_else_exists(store):
+    store.add_drills([opening(1, "keep"), opening(2, "keep", day="2026-11-01")])
+    assert opening_answers(build_session(store, DAY, random.Random(1))) == ["keep", "keep"]
+
+
+def test_never_more_than_two_opening_items(store):
+    store.add_drills([opening(i, "keep" if i % 2 else "react") for i in range(20)])
+    s = build_session(store, DAY, random.Random(1))
+    assert len(opening_answers(s)) == OPENING_ITEMS
+
+
+def test_due_opening_drills_come_before_new_ones_and_one_place_stays_new(store):
+    attempted(store, [opening(1, "keep"), opening(2, "keep", day="2026-11-20")], DAY - timedelta(days=1))
+    store.add_drills([opening(3, "react", day="2026-12-10"), opening(4, "react", day="2026-12-09")])
+    s = build_session(store, DAY, random.Random(1))
+    got = ids(s, "opening")
+    assert got[0] == "opening1"       # a due drill first (the oldest due)
+    assert got[1] == "opening3"       # the other place is a new one, the newest game first
+
+
+def test_an_opening_board_is_not_used_twice_in_a_session(store):
+    full_pool(store)
+    shared = position("find0")        # the board of a warm-up mate
+    store.add_drills([opening(1, "keep", fen=shared), opening(2, "react", day="2026-11-01")])
+    s = build_session(store, DAY, random.Random(1))
+    boards = [i["drill"]["fen"].split()[0] for i in s["items"]]
+    assert len(boards) == len(set(boards))
+    assert ids(s, "opening") == ["opening2"]
+
+
+def test_the_session_summary_title_exists_for_opening_items():
+    from src.trainer.session import _TITLES
+    assert _TITLES["opening"] == "Openings: keep or react"
+
+
+def test_sessions_with_only_some_opening_drills_say_how_many_items_there_are(store):
+    full_pool(store)
+    store.add_drills([opening(1, "keep")])
+    s = build_session(store, DAY, random.Random(1))
+    assert len(s["items"]) == 11 and s["size"] == 12 and "11 positions" in s["message"]

@@ -9,6 +9,7 @@ import chess.engine
 
 from src.trainer.drills import MIN_GAIN, PIECE_POINTS, Drill, line_gain, wins_material_deeper
 from src.trainer.judge import evaluate, moves_to_mate
+from src.trainer.openings import OPENING_HINT
 
 PIECE_NAMES = {
     chess.PAWN: "pawn", chess.KNIGHT: "knight", chess.BISHOP: "bishop",
@@ -197,6 +198,8 @@ def hint(drill: Drill) -> str:
     if drill.kind == "basic":
         key = method_card_key(drill.fen)
         return METHOD_CARDS[key][-1] if key else "Check that the enemy king still has a move."
+    if drill.kind == "opening":
+        return OPENING_HINT  # the checklist, not the card: the card must not give the answer away
     if drill.kind == "quiet":
         return "Nothing is wrong here. Look at what each side can capture, then play a sensible move."
     board = chess.Board(_fen(drill))

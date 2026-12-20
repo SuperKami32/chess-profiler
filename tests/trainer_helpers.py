@@ -55,3 +55,24 @@ def make_drill(fen: str, best: str, mate_in: int | None = None, kind: str = "fin
         point=point or ("mate" if mate_in else "win_piece"), game_url="",
         game_date="2026-12-19", move_number=1,
     )
+
+
+def line_ucis(text: str) -> list[str]:
+    """The UCI moves of a line given in SAN from the starting position, e.g. "d4 Nc6 Nf3"."""
+    board = chess.Board()
+    out = []
+    for san in text.split():
+        move = board.parse_san(san)
+        out.append(move.uci())
+        board.push(move)
+    return out
+
+
+def pgn_of(text: str, headers: dict | None = None) -> str:
+    """A PGN of a standard game from a SAN line, with optional extra headers."""
+    game = chess.pgn.Game()
+    game.headers.update(headers or {})
+    node = game
+    for uci in line_ucis(text):
+        node = node.add_variation(chess.Move.from_uci(uci))
+    return str(game)

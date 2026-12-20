@@ -19,6 +19,8 @@ const screens = {home: $("home"), drill: $("drill"), end: $("end")}
 const BUTTONS = {
     next: {label: "Next", primary: true},
     keep: {label: "Keep my move", primary: true},
+    plan_keep: {label: "Keep my setup", primary: true},
+    plan_react: {label: "React", primary: true},
     none: {label: "None", primary: true},
     retry: {label: "Try this part again", primary: true},
     hint: {label: "Hint"},
@@ -306,6 +308,12 @@ function drawPanel(v, newItem) {
 
     const card = $("card")
     card.hidden = !v.card
+    card.classList.toggle("opening", Boolean(v.card_link))
+    $("card-title").textContent = v.card_title || "Method"
+    $("card-link").hidden = !v.card_link
+    if (v.card_link) {
+        $("card-link").href = v.card_link
+    }
     $("card-list").replaceChildren(...(v.card || []).map((line) => Object.assign(document.createElement("li"), {textContent: line})))
 
     const reveal = $("reveal")

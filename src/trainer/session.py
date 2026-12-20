@@ -9,7 +9,7 @@ import chess
 from src.scoring import BIG_MISTAKE
 from src.trainer.drills import (
     BASIC_MATES, MIN_GAIN, PIECE_POINTS, Drill, _end_time, _game_date, _headers, _plies,
-    material_balance,
+    material_balance, pos_key,
 )
 from src.trainer.store import Store
 
@@ -17,7 +17,8 @@ WARMUPS = 3
 MAIN_CRITICAL = 3
 MAIN_QUIET = 2
 MAIN_REPLAY = 1
-SESSION_SIZE = WARMUPS + MAIN_CRITICAL + MAIN_QUIET + MAIN_REPLAY + 1  # one finish
+OPENING_ITEMS = 2  # keep-or-react items, after the warm-ups
+SESSION_SIZE = WARMUPS + OPENING_ITEMS + MAIN_CRITICAL + MAIN_QUIET + MAIN_REPLAY + 1  # one finish
 NEW_CRITICAL_PLACES = 2  # critical places kept for drills never tried
 
 # The safety question: how often, by how well it has been answered so far.
@@ -31,6 +32,7 @@ _TITLES = {
     "see": "Look at every check and capture",
     "safe": "Keep pieces safe",
     "convert": "Finish the win",
+    "opening": "Openings: keep or react",
 }
 _SKILL_ORDER = list(_TITLES)
 
@@ -188,7 +190,7 @@ def _safety_gap(store: Store) -> int:
 
 def _pos(fen: str) -> str:
     """The board, side to move, castling and en passant: a position without its move counters."""
-    return " ".join(fen.split()[:4])
+    return pos_key(fen)
 
 
 def _finish_lists(store: Store, due: list[Drill], ok) -> tuple[list[Drill], list[Drill]]:
@@ -208,6 +210,43 @@ def _finish_pick(own: list[Drill], basic: list[Drill], previous: dict | None, rn
     return rng.choice(BASIC_MATES)  # every basic mate has been learned; practise one anyway
 
 
+def _answer_of(drill: Drill) -> str:
+    return (drill.opening or {}).get("answer", "none")
+
+
+def _opening_pick(due: list[Drill], new: list[Drill]) -> list[Drill]:
+    """Up to OPENING_ITEMS opening drills: due first, one place kept for a new one.
+
+    When keep and react drills are both on offer the two items are one of each, so the
+    answer cannot be guessed from habit. When they are not, a move-only item fills the
+    second place instead of a second drill with the same answer.
+    """
+    picked = _fill(due, new, OPENING_ITEMS, 1)
+    if len(picked) < OPENING_ITEMS:
+        return picked
+    everyone = due + new
+    both = {"keep", "react"} <= {_answer_of(d) for d in everyone}
+
+    def swap(index: int, wanted) -> None:
+        origin = new if picked[index] in new else due
+        pool = [d for d in origin + everyone if d not in picked and wanted(d)]
+        if pool:
+            picked[index] = pool[0]
+
+    answers = [_answer_of(d) for d in picked]
+    if both and sorted(answers) != ["keep", "react"]:
+        anchor = 0 if answers[0] != "none" else 1 if answers[1] != "none" else None
+        if anchor is None:
+            picked[:] = [next(d for d in everyone if _answer_of(d) == "keep"),
+                         next(d for d in everyone if _answer_of(d) == "react")]
+        else:
+            opposite = "react" if answers[anchor] == "keep" else "keep"
+            swap(1 - anchor, lambda d: _answer_of(d) == opposite)
+    elif not both and answers[0] == answers[1] != "none":
+        swap(1, lambda d: _answer_of(d) == "none")
+    return picked
+
+
 def _item(drill: Drill, stage: str, safety: bool = False) -> dict:
     return {"stage": stage, "safety": safety, "drill": asdict(drill)}
 
@@ -218,12 +257,15 @@ def _count_text(n: int) -> str:
 
 
 def build_session(store: Store, today: date, rng: random.Random) -> dict:
-    """Today's items: 3 warm-ups, 6 main (3 critical, 2 quiet, 1 replay) and 1 finish.
+    """Today's items: 3 warm-ups, up to 2 opening items, 6 main (3 critical, 2 quiet, 1 replay)
+    and 1 finish.
 
     Returns a JSON-ready dict: {"day", "items": [{"stage", "safety", "drill"}], "message",
-    "safety_slot"}. Items are fewer, with a plain message, when the store runs short of
-    drills. "safety_slot" counts the critical and quiet items given out so far, over all
-    sessions, so the safety question keeps its rhythm from one session to the next.
+    "safety_slot", "size"}. Items are fewer, with a plain message, when the store runs short
+    of drills; "size" is how many a full session would have (without any opening drills
+    the opening stage is simply left out). "safety_slot" counts the critical and quiet items
+    given out so far, over all sessions, so the safety question keeps its rhythm from one
+    session to the next.
     """
     store.add_drills(BASIC_MATES)
     due = store.due(today)
@@ -278,6 +320,9 @@ def build_session(store: Store, today: date, rng: random.Random) -> dict:
     reserved = take((picked + skipped)[:NEW_CRITICAL_PLACES])
     warmups = take(_fill(fresh([d for d in finds_due if mate(d)]), fresh([d for d in finds_new if mate(d)]),
                          WARMUPS))
+    opening_due = [d for d in due if d.kind == "opening"]
+    opening_new = store.unseen("opening")
+    opening = take(_opening_pick(fresh(opening_due), fresh(opening_new)))
     critical = reserved + take(_fill(fresh(finds_due), fresh(finds_new), MAIN_CRITICAL - len(reserved)))
     quiet = take(_fill(fresh(pool("quiet")), [], MAIN_QUIET))
     replay = take(_fill(fresh(pool("replay")), [], MAIN_REPLAY))
@@ -285,7 +330,7 @@ def build_session(store: Store, today: date, rng: random.Random) -> dict:
     main = critical + quiet + replay
     rng.shuffle(main)
     gap, start = _safety_gap(store), (previous or {}).get("safety_slot", 0)
-    items, slot = [_item(d, "warmup") for d in warmups], 0
+    items, slot = [_item(d, "warmup") for d in warmups] + [_item(d, "opening") for d in opening], 0
     for d in main:
         eligible = d.kind in ("find", "quiet")
         items.append(_item(d, "main", eligible and (start + slot) % gap == 0))
@@ -293,7 +338,8 @@ def build_session(store: Store, today: date, rng: random.Random) -> dict:
 
     own, basic = _finish_lists(store, due, usable)
     message = None
-    if not (warmups or main or own):  # nothing from the player's games to practise today
+    size = SESSION_SIZE if (opening_due or opening_new) else SESSION_SIZE - OPENING_ITEMS
+    if not (warmups or opening or main or own):  # nothing from the player's games to practise today
         starts = [BASIC_MATES[i:i + 3] for i in range(0, len(BASIC_MATES), 3)]
         items = [_item(rng.choice(group), "finish") for group in starts]
         message = (_count_text(len(items)) if store.own_drill_count() else
@@ -301,6 +347,7 @@ def build_session(store: Store, today: date, rng: random.Random) -> dict:
                    "then come back. For now, here are the basic checkmates.")
     else:
         items.append(_item(_finish_pick(own, basic, previous, rng), "finish"))
-        if len(items) < SESSION_SIZE:
+        if len(items) < size:
             message = _count_text(len(items))
-    return {"day": today.isoformat(), "items": items, "message": message, "safety_slot": start + slot}
+    return {"day": today.isoformat(), "items": items, "message": message, "safety_slot": start + slot,
+            "size": size}

@@ -119,6 +119,8 @@ button.quiet-button { background: none; border-color: transparent; color: var(--
 .lessons span { color: var(--muted); font-size: .95rem; }
 
 #session-note { margin-bottom: .9rem; }
+.sheet-link { margin-top: 1rem; }
+.sheet-link a { color: var(--accent); font-weight: 600; display: inline-block; min-height: 44px; line-height: 44px; margin-right: .5rem; }
 
 .progress { margin-top: 2.5rem; }
 .progress h2 { font-size: 1rem; color: var(--muted); font-family: var(--sans); font-weight: 600; margin-bottom: .5rem; }
@@ -173,6 +175,9 @@ button.quiet-button { background: none; border-color: transparent; color: var(--
 .card, .reveal { margin: 0 0 1rem; padding: .75rem 1rem; background: var(--surface); border-radius: 10px; }
 .card h2 { font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-family: var(--sans); margin-bottom: .35rem; }
 .card ul { margin: 0; padding-left: 1.2rem; }
+.card.opening h2 { text-transform: none; letter-spacing: 0; font: 600 1.1rem var(--serif); color: var(--ink); }
+.card.opening li { margin: .35rem 0; }
+.card a { display: inline-block; margin-top: .5rem; min-height: 44px; line-height: 44px; color: var(--accent); }
 .reveal strong { font: 600 1.15rem var(--serif); }
 
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }

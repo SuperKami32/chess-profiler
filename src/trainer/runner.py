@@ -4,8 +4,9 @@ The state is a plain JSON-ready dict, so the server can save it after every acti
 and bring the same board back after a refresh. Nothing here knows about Flask or the
 store: `act` changes a state, `view` draws one.
 
-Phases: move, safety, recheck, passed, failed, slipped (and done, for a finished
-session, which the server adds). The best move is never in a view until it is revealed.
+Phases: plan (opening items only), move, safety, recheck, passed, failed, slipped (and
+done, for a finished session, which the server adds). The best move, the plan answer and
+the opening card are never in a view until the item has ended or the move is revealed.
 """
 
 from dataclasses import dataclass, replace
@@ -14,7 +15,7 @@ import chess
 import chess.engine
 
 from src.scoring import BIG_MISTAKE, PASS_TOLERANCE, STILL_WINNING
-from src.trainer import explain
+from src.trainer import explain, openings
 from src.trainer.drills import Drill
 from src.trainer.explain import PIECE_NAMES
 from src.trainer.judge import REPLY_DEPTH, evaluate, judge_move, judge_safety
@@ -25,6 +26,8 @@ MAIN_PROMPT = "Play your move."
 SAFETY_QUESTION = ("Before your move is played: what is the most dangerous check or capture "
                    "the other side could answer with? Move one of their pieces, or press None.")
 FINISH_KINDS = ("finish", "basic")
+PLAN_ACTIONS = {"plan_keep": "keep", "plan_react": "react"}  # "keep" alone is the safety recheck's button
+PLAN_DONE = "Now play your move."
 
 SLIP_ENDING = "Your last move is shown. Try again from before it."
 RESTART_ENDING = "Start this exercise again from the beginning."
@@ -63,8 +66,10 @@ def new_state(item: dict) -> dict:
     if item.get("resume"):
         return item["resume"]
     drill = drill_of(item)
+    asks_plan = bool(drill.opening) and drill.opening["answer"] != "none"
     return {
-        "phase": "move", "moves": [], "last_move": None, "misses": 0, "hinted": False,
+        "phase": "plan" if asks_plan else "move", "plan": None, "plan_right": None,
+        "moves": [], "last_move": None, "misses": 0, "hinted": False,
         "shown": False, "message": None, "tone": "info", "reveal": None,
         "card_open": drill.kind == "basic", "held": None, "asked": None, "safety": None,
         "result": None, "recorded": False, "tried": None,
@@ -145,6 +150,8 @@ def actions(item: dict, st: dict) -> list[str]:
     drill, phase = drill_of(item), st["phase"]
     if phase in ("passed", "failed"):
         return ["next"]
+    if phase == "plan":
+        return list(PLAN_ACTIONS)
     if phase == "slipped":
         return ["retry"]
     if phase == "safety":
@@ -184,6 +191,10 @@ def act(engine, item: dict, st: dict, action: str, uci: str | None = None) -> No
         if st["phase"] != "safety":
             raise ActionError("No safety question is open.")
         _answer(engine, item, st, None if action == "none" else uci)
+    elif action in PLAN_ACTIONS:
+        if st["phase"] != "plan":
+            raise ActionError("No plan question is open.")
+        _plan(drill, st, PLAN_ACTIONS[action])
     elif action not in actions(item, st):
         raise ActionError(f"'{action}' is not available now.")
     elif action == "hint":
@@ -206,10 +217,40 @@ def act(engine, item: dict, st: dict, action: str, uci: str | None = None) -> No
         raise ActionError(f"'{action}' is not available now.")
 
 
+def _plan(drill: Drill, st: dict, plan: str) -> None:
+    """The keep-or-react answer. It is recorded, and judged together with the move."""
+    right = plan == drill.opening["answer"]
+    st["plan"], st["plan_right"] = plan, right
+    st["safety"] = {"plan": plan, "plan_right": right}  # the attempt's JSON column; not a safety answer
+    _set(st, "move", PLAN_DONE)  # no word on whether it was right: the move must not be helped by it
+
+
+def _plan_text(drill: Drill, st: dict) -> str:
+    """Feedback on the plan answer, with only checked facts (empty for a move-only item)."""
+    if not drill.opening or st.get("plan") is None:
+        return ""
+    op = drill.opening
+    setup = _san(drill.fen, op["setup"])
+    if op["answer"] == "keep":
+        fact = f"Your setup move {setup} was fine here: it keeps nearly all of your winning chance."
+    else:
+        points = round(op["loss"] * 100)
+        fact = (f"This needed a reaction. The best setup move, {setup}, gives away {points} points "
+                f"of winning chance; the best move was {_san(drill.fen, drill.best_uci)}.")
+    lead = f"You chose to {st['plan']}. " + ("Right. " if st["plan_right"] else "Not this time. ")
+    return lead + fact
+
+
+def _with_plan(drill: Drill, st: dict, text: str) -> str:
+    plan = _plan_text(drill, st)
+    return f"{plan} {text}" if plan else text
+
+
 def _show_answer(engine, drill: Drill, st: dict) -> None:
     st["reveal"] = _reveal(drill)
     st["moves"], st["last_move"] = [], None
-    _end(st, False, _answer_text(engine, drill, st.get("tried")), st["safety"])
+    _end(st, False, _with_plan(drill, st, _answer_text(engine, drill, st.get("tried"))), st["safety"],
+         passed=False)
 
 
 def _answer_text(engine, drill: Drill, tried: str | None) -> str:
@@ -327,7 +368,8 @@ def _commit(engine, item: dict, st: dict, board: chess.Board, uci: str, judged: 
         return
     if judged.passed:
         st["moves"], st["last_move"] = [uci], uci
-        _end(st, True, _pass_text(engine, drill, uci, judged), st["safety"])
+        _end(st, True, _with_plan(drill, st, _pass_text(engine, drill, uci, judged)), st["safety"],
+             passed=st.get("plan_right") is not False)  # a wrong plan answer is a miss
         return
     st["misses"] += 1
     st["tried"] = uci
@@ -533,8 +575,11 @@ def _slip(st: dict, text: str, ending: str = SLIP_ENDING) -> None:
 
 # --- View ---
 
-def view(item: dict, st: dict) -> dict:
-    """What the page draws for this item (the server adds version, index and total)."""
+def view(item: dict, st: dict, records: dict | None = None) -> dict:
+    """What the page draws for this item (the server adds version, index and total).
+
+    `records` maps an opening card key to the player's record against it.
+    """
     drill = drill_of(item)
     board = _board(item, st)
     phase = st["phase"]
@@ -562,20 +607,33 @@ def view(item: dict, st: dict) -> dict:
     if drill.kind == "basic" and st["card_open"]:
         key = explain.method_card_key(board.fen())  # the pieces left, not the ones it began with
         card = explain.METHOD_CARDS.get(key) if key else None
+    card_title = card_link = None
+    if drill.kind == "basic" and card:
+        card_title = "Method"
+    elif drill.opening and phase in ("passed", "failed"):  # the card is the reward at the end, not a hint
+        key = drill.opening["card"]
+        card = openings.card_lines(key, (records or {}).get(key))
+        card_title, card_link = openings.card_title(key), f"/sheet#{key}"
+    if drill.opening and not last and phase in ("plan", "move"):
+        last = drill.opening.get("last")  # the opponent's move that left the usual path
     return {
-        "title": _title(item), "prompt": _prompt(item, drill), "fen": board.fen(),
+        "title": _title(item), "prompt": _prompt(item, drill, phase), "fen": board.fen(),
         "orientation": drill.color, "legal": legal, "promotions": promotions,
         "last_move": last, "source": _source(drill), "phase": phase,
         "message": st["message"], "tone": st["tone"], "card": card,
+        "card_title": card_title, "card_link": card_link,
         "actions": actions(item, st), "reveal": st["reveal"], "held": held,
     }
 
 
 def _title(item: dict) -> str:
-    return {"warmup": "Warm-up", "main": "Practice", "finish": "Finish the game"}[item["stage"]]
+    return {"warmup": "Warm-up", "opening": "Opening", "main": "Practice",
+            "finish": "Finish the game"}[item["stage"]]
 
 
-def _prompt(item: dict, drill: Drill) -> str:
+def _prompt(item: dict, drill: Drill, phase: str) -> str:
+    if drill.opening:  # the same words on every opening item, so they give nothing away
+        return openings.PLAN_PROMPT if phase == "plan" else openings.MOVE_PROMPT
     if item["stage"] == "warmup":
         return ("Warm-up: find the checkmate." if drill.point == "mate"
                 else "Warm-up: look at every check and capture.")

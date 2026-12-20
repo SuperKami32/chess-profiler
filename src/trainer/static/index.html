@@ -25,6 +25,7 @@
       <ol id="lessons" class="lessons"></ol>
       <p id="session-note" class="quiet"></p>
       <button type="button" id="start" class="primary big"></button>
+      <p class="sheet-link"><a href="/sheet">Before-game sheet</a><span class="quiet"> Opening cards to read before a game.</span></p>
       <section id="progress-home" class="progress" aria-labelledby="progress-title" hidden>
         <h2 id="progress-title">Your real games</h2>
         <dl id="progress-list"></dl>
@@ -50,8 +51,9 @@
           <button type="button" id="retry" class="primary">Try again</button>
         </div>
         <div id="card" class="card" hidden>
-          <h2>Method</h2>
+          <h2 id="card-title">Method</h2>
           <ul id="card-list"></ul>
+          <a id="card-link" href="/sheet" hidden>Before-game sheet</a>
         </div>
         <div id="reveal" class="reveal" hidden></div>
         <div id="actions" class="actions"></div>

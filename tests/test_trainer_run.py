@@ -221,7 +221,8 @@ def _stub_making(monkeypatch, tmp_path, urls, make):
     import src.engine
     import src.trainer.drills
 
-    games = [SimpleNamespace(url=u) for u in urls]
+    # player_color None: the openings step has nothing to scan in these stand-in games
+    games = [SimpleNamespace(url=u, player_color=lambda name: None) for u in urls]
     monkeypatch.setattr(app_module, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(src.archive, "sync_games", lambda *a, **k: SimpleNamespace(
         offline=False, skipped=[], games=games, new_urls=[]))

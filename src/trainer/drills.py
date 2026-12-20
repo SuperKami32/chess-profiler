@@ -41,8 +41,8 @@ DRILL_RULES = 4  # raised when the rules for making drills change: stored drills
 @dataclass
 class Drill:
     id: str  # hash of kind and FEN
-    skill: str  # see | safe | convert
-    kind: str  # find | quiet | replay | finish | basic
+    skill: str  # see | safe | convert | opening
+    kind: str  # find | quiet | replay | finish | basic | opening
     fen: str
     color: str  # side the player moves: "white" or "black"
     best_uci: str
@@ -54,10 +54,17 @@ class Drill:
     game_date: str  # local date from end_time, YYYY-MM-DD
     move_number: int
     replay: dict | None = None
+    # opening items only: {"answer": keep | react | none, "card", "moment", "setup", "loss", "last", "depth"}
+    opening: dict | None = None
 
 
 def drill_id(kind: str, fen: str) -> str:
     return hashlib.sha1(f"{kind}:{fen}".encode()).hexdigest()[:16]
+
+
+def pos_key(fen: str) -> str:
+    """The board, side to move, castling and en passant: a position without its move counters."""
+    return " ".join(fen.split()[:4])
 
 
 # --- Board facts shared with explain.py ---
@@ -308,11 +315,17 @@ def _quiet_playable(engine, board: chess.Board, win: float, best_line: list[str]
 
 def needs_recheck(drill: Drill) -> bool:
     """Whether a stored drill is of a kind whose rules can change (see DRILL_RULES)."""
-    return drill.kind == "quiet" or (drill.kind in ("find", "replay") and drill.point == "win_piece")
+    return (drill.kind in ("quiet", "opening")
+            or (drill.kind in ("find", "replay") and drill.point == "win_piece"))
 
 
 def still_valid(engine, drill: Drill) -> bool:
     """Whether a stored drill still meets the rules for making drills (see DRILL_RULES)."""
+    if drill.kind == "opening":
+        from src.trainer.openings import call_position  # openings imports this module
+
+        call = call_position(engine, chess.Board(drill.fen))
+        return call is not None and call.answer == (drill.opening or {}).get("answer")
     if drill.kind == "quiet":
         board = chess.Board(drill.fen)
         mover = board.turn

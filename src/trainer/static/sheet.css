@@ -1,0 +1,19 @@
+/* The before-game sheet on screen: the app's own colours, cards one under another. */
+
+body.sheet { padding: 0 1rem 3rem; }
+.sheet-top, .sheet main, .sheet-foot { max-width: 46rem; margin: 0 auto; }
+.sheet-top { padding-top: 1rem; }
+.sheet-top h1 { font-size: 2rem; line-height: 1.15; margin: .5rem 0; }
+.back { display: inline-block; min-height: 44px; line-height: 44px; color: var(--muted); }
+.side { font-size: 1.1rem; margin: 2rem 0 .25rem; color: var(--muted); font-family: var(--sans); text-transform: uppercase; letter-spacing: .06em; }
+
+.sheet .card { margin: 1rem 0; padding: 1rem 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.sheet .card h2 { font-size: 1.3rem; text-transform: none; letter-spacing: 0; color: var(--ink); font-family: var(--serif); margin-bottom: .25rem; }
+.sheet .card h3 { font: 600 .8rem var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: .9rem 0 .2rem; }
+.sheet .card ul, .sheet .card ol { margin: 0; padding-left: 1.2rem; }
+.sheet .card li { margin: .3rem 0; }
+.sheet .applies { color: var(--muted); }
+.sheet .record { margin-top: .9rem; font-weight: 600; }
+.sheet .label { color: var(--muted); font-size: .72rem; white-space: nowrap; }
+.sheet .advice { font-weight: 600; }
+.sheet-foot { margin-top: 2rem; color: var(--muted); font-size: .9rem; }
