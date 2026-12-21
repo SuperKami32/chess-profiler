@@ -38,11 +38,31 @@ using notes in a Chess.com game breaks its fair-play rules. Card text is in
 `src/trainer/openings_cards.py`; each line carries an evidence label (engine check,
 measured in your games, your own statement, or coach's advice, which is not proven).
 
+### Idea mastery: seven ideas, each with tests
+
+Beside the daily practice there is a second mode for understanding, not memory. Seven ideas
+(loose pieces, checks/captures/threats, mating patterns, converting a won game, king safety,
+reacting to threats, pawn breaks) each have a rule, a lesson told three ways (the rule first, your
+own games, contrast pairs) and three tests. **Know** is five multiple-choice questions (pass 4),
+**Explain** is five of your opponent's mistakes where you play the moves that prove why they were
+mistakes (pass 4, judged by Stockfish), and **Spot** is ten Lichess puzzles with a clock (pass 8 at 30 s).
+Failing a test means the lesson did not work yet: the next block teaches the idea a different way. A
+passed idea is retested after 7, 21 and 56 days, and your real games are watched for it slipping.
+The lesson that follows a failed Know or Explain opens with a screen of what you missed, with the right
+answers and why, even when it comes on a later day. A Spot puzzle counts as shown the moment it appears, so
+closing the page does not let you see answers for free; a Know or Explain test you walk away from (the
+next day, or by picking another idea) counts as a failed round. If an idea's bank has no fresh items left,
+the test says that some items repeat.
+A block is about 15 minutes and is reached from the home page card or `http://localhost:8765/#/ideas`.
+The design is in `docs/superpowers/specs/2026-12-20-idea-mastery-design.md`; lesson text, test items
+and the reviewer notes are in `src/trainer/ideas/`, the Lichess puzzle subset (CC0) in
+`src/trainer/ideas/puzzles/`. Progress is in `data/trainer.db` (an older file is upgraded in place).
+
 Without internet the saved games are used. Other commands (`--analyze`, `--review`,
 `--prep`, reports) work as before; see `CLAUDE.md`.
 
 Tests: first `.venv/bin/pip install -e '.[dev]'` (and `.venv/bin/playwright install chromium` for the browser tests), then `.venv/bin/pytest` (tests marked `engine` need Stockfish; `tests/e2e` needs
-Playwright with a browser installed).
+Playwright with a browser installed). The full check of every Spot puzzle is marked `slow` and is skipped by default: `.venv/bin/pytest -m slow`.
 
 ## Licences
 

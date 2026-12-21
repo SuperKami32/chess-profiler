@@ -218,3 +218,59 @@ svg.cm-chessboard .promotion-dialog-group .promotion-dialog { fill: var(--surfac
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Idea mastery */
+.idea-card { margin-top: 1.5rem; padding: 1rem 1.1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.idea-card h2 { font: 600 .8rem var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: .35rem; }
+.idea-card p#idea-card-text { font: 600 1.15rem var(--serif); }
+.idea-card .actions { margin-top: .75rem; }
+.idea-card a, #ideas-link { color: var(--accent); font-weight: 600; display: inline-block; min-height: 44px; line-height: 44px; }
+
+#ideas { max-width: 40rem; margin: 0 auto; padding-top: 1.5rem; }
+#ideas h1 { font-size: 2.1rem; line-height: 1.15; }
+#ideas-home { margin-top: 1.5rem; }
+.ideas { list-style: none; margin: 1.5rem 0 0; padding: 0; border-top: 1px solid var(--line); }
+.idea-row { padding: 1rem 0; border-bottom: 1px solid var(--line); }
+.idea-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.idea-head h2 { font-size: 1.25rem; margin-right: .25rem; }
+.chip { padding: .1rem .6rem; border-radius: 99px; border: 1px solid var(--line); font-size: .8rem; color: var(--muted); }
+.chip-learning { border-color: var(--accent); color: var(--accent); }
+.chip-passed { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.chip-slipping { border-color: var(--warn); color: var(--warn); }
+.note { font-size: .85rem; color: var(--warn); }
+.idea-row .detail { margin-top: .25rem; }
+.idea-row .evidence { font-size: .9rem; margin-top: .15rem; }
+.idea-row .actions { margin-top: .6rem; }
+
+#idea { display: block; }
+#idea-board { width: 100%; border-radius: 6px; overflow: hidden; box-shadow: 0 1px 0 rgb(0 0 0 / .05), 0 8px 24px rgb(0 0 0 / .08); }
+#idea-prompt { font-size: 1.45rem; line-height: 1.25; margin: .35rem 0 .75rem; }
+.role { font: 600 .8rem var(--sans); letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+#idea .claims { display: grid; gap: .6rem; margin-bottom: 1rem; }
+#idea .claim { padding: .6rem .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+#idea .claim .tag { display: inline-block; margin-right: .3rem; padding: 0 .4rem; font-size: .7rem; letter-spacing: .05em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); }
+#idea .claim.label-coach .tag { border-color: var(--warn); color: var(--warn); }
+.options { display: grid; gap: .6rem; margin-bottom: 1rem; }
+.option { text-align: left; padding: .65rem .9rem; min-height: 54px; line-height: 1.35; }
+.option b { margin-right: .35rem; color: var(--muted); }
+.option.right { border-color: var(--good); border-width: 2px; }
+.option.wrong { border-color: var(--bad); border-width: 2px; }
+.option:disabled { opacity: 1; }
+.reteach { margin-bottom: 1rem; }
+.reteach-item { padding: .6rem .8rem; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-bottom: .6rem; }
+.result h2 { font-size: 1.5rem; margin-bottom: .25rem; }
+.result { margin: 0 0 1rem; padding: .75rem 1rem; background: var(--surface); border-radius: 10px; }
+.result-items { list-style: none; margin: .6rem 0; padding: 0; }
+.result-items li { padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.result-items li.right::before { content: "\2713  "; color: var(--good); }
+.result-items li.wrong::before { content: "\2717  "; color: var(--bad); }
+.result .next { font-weight: 600; margin-top: .5rem; }
+.clock { margin: 0 0 1rem; }
+.clock-track { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.clock-track i { display: block; height: 100%; width: 100%; background: var(--accent); }
+#idea-actions { margin-top: .25rem; }
+
+@media (min-width: 900px) {
+  #idea { display: grid; grid-template-columns: auto minmax(18rem, 26rem); gap: 3rem; justify-content: center; align-items: start; padding-top: .5rem; }
+  #idea-board-wrap { width: min(calc(100dvh - 7rem), 42rem); min-width: 22rem; margin: 0; }
+}

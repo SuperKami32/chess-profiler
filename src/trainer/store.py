@@ -9,7 +9,7 @@ from pathlib import Path
 
 from src.trainer.drills import Drill, needs_recheck
 
-SCHEMA_VERSION = 2  # 2 added the meta table
+SCHEMA_VERSION = 3  # 2 added the meta table, 3 the idea-mastery tables
 
 # Days until the next review after the 1st, 2nd, 3rd and 4th pass in a row.
 # A 5th pass retires the drill. A miss brings it back the next day.
@@ -43,6 +43,62 @@ CREATE TABLE session (
 CREATE TABLE seen_games (url TEXT PRIMARY KEY);
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
+
+# Added in schema 3; a fresh file and an upgraded one get them the same way (IF NOT EXISTS).
+_IDEA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS idea_state (
+    idea TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    phase TEXT NOT NULL,
+    know_ok INTEGER NOT NULL DEFAULT 0,
+    explain_ok INTEGER NOT NULL DEFAULT 0,
+    spot_ok INTEGER NOT NULL DEFAULT 0,
+    way TEXT NOT NULL DEFAULT 'A',
+    ways_used TEXT NOT NULL DEFAULT '[]',
+    fails TEXT NOT NULL DEFAULT '{}',
+    spot_clock INTEGER NOT NULL DEFAULT 30,
+    started_on TEXT,
+    passed_on TEXT,
+    retest_step INTEGER NOT NULL DEFAULT 0,
+    retest_due TEXT,
+    evidence_from TEXT,
+    slip_reason TEXT,
+    resting_until TEXT,
+    updated_on TEXT
+);
+CREATE TABLE IF NOT EXISTS idea_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    idea TEXT NOT NULL,
+    test TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    day TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    out_of INTEGER NOT NULL,
+    passed INTEGER NOT NULL,
+    clock INTEGER,
+    way TEXT,
+    items TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idea_attempts_day ON idea_attempts (idea, test, day);
+CREATE TABLE IF NOT EXISTS idea_seen (
+    key TEXT PRIMARY KEY,
+    idea TEXT NOT NULL,
+    test TEXT NOT NULL,
+    first_day TEXT NOT NULL,
+    last_day TEXT NOT NULL,
+    times INTEGER NOT NULL DEFAULT 1,
+    last_right INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS idea_block (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    data TEXT NOT NULL
+);
+"""
+
+_STATE_JSON = ("ways_used", "fails")
+_STATE_COLUMNS = ("idea", "status", "phase", "know_ok", "explain_ok", "spot_ok", "way", "ways_used",
+                  "fails", "spot_clock", "started_on", "passed_on", "retest_step", "retest_due",
+                  "evidence_from", "slip_reason", "resting_until", "updated_on")
 
 
 class StoreError(RuntimeError):
@@ -85,6 +141,9 @@ class Store:
                 elif version == 1:
                     self._db.execute("CREATE TABLE IF NOT EXISTS meta "
                                      "(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+                for stmt in _IDEA_SCHEMA.split(";"):  # versions 0, 1 and 2 all get these
+                    if stmt.strip():
+                        self._db.execute(stmt)
                 self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
                 self._db.execute("COMMIT")
             except BaseException:
@@ -306,6 +365,114 @@ class Store:
     def games_seen(self) -> set[str]:
         with self._lock:
             return {r["url"] for r in self._db.execute("SELECT url FROM seen_games")}
+
+
+    # Idea mastery
+
+    def idea_states(self) -> dict[str, dict]:
+        """Every started idea's state, by key (dates as ISO text, ways_used and fails decoded)."""
+        with self._lock:
+            rows = self._db.execute("SELECT * FROM idea_state").fetchall()
+        return {r["idea"]: _state_dict(r) for r in rows}
+
+    def idea_state(self, idea: str) -> dict | None:
+        return self.idea_states().get(idea)
+
+    def idea_attempts(self, idea: str | None = None, test: str | None = None) -> list[dict]:
+        """Finished tests and practice sets, oldest first (items decoded)."""
+        sql, args = "SELECT * FROM idea_attempts", []
+        where = [("idea = ?", idea), ("test = ?", test)]
+        where = [(w, a) for w, a in where if a is not None]
+        if where:
+            sql += " WHERE " + " AND ".join(w for w, _ in where)
+            args = [a for _, a in where]
+        with self._lock:
+            rows = self._db.execute(sql + " ORDER BY id", args).fetchall()
+        return [{**dict(r), "passed": bool(r["passed"]), "items": json.loads(r["items"])} for r in rows]
+
+    def test_tries(self, idea: str, test: str, day: date) -> int:
+        """Learn and retest attempts of a test on a day (practice sets do not count)."""
+        with self._lock:
+            return self._db.execute(
+                "SELECT COUNT(*) FROM idea_attempts WHERE idea = ? AND test = ? AND day = ? "
+                "AND kind IN ('learn', 'retest')", (idea, test, day.isoformat())).fetchone()[0]
+
+    def idea_seen(self, idea: str, test: str) -> dict[str, dict]:
+        """Every item of a test ever shown: {item id: {first_day, last_day, times, last_right}}."""
+        prefix = f"{idea}:{test}:"
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT * FROM idea_seen WHERE idea = ? AND test = ?", (idea, test)).fetchall()
+        return {r["key"][len(prefix):]: {"first_day": r["first_day"], "last_day": r["last_day"],
+                                         "times": r["times"], "last_right": bool(r["last_right"])}
+                for r in rows}
+
+    def load_idea_block(self) -> dict | None:
+        with self._lock:
+            row = self._db.execute("SELECT data FROM idea_block WHERE id = 1").fetchone()
+        return json.loads(row["data"]) if row else None
+
+    def save_idea_progress(self, block: dict | None = None, states=(), attempts=(), seen=(), meta=None):
+        """Write the block, idea states, finished attempts and shown items in one transaction.
+
+        Either all of it reaches the file or none of it does, so a result is never counted twice.
+        `seen` entries are {idea, test, item, day, shown, right}: `shown` adds one to the times
+        shown, `right` (when not None) sets whether the last answer was right. `meta` maps a meta key
+        to its new text, or to None to delete it.
+        """
+        with self._lock, self._db:
+            for state in states:
+                self._write_idea_state(state)
+            for a in attempts:
+                self._db.execute(
+                    "INSERT INTO idea_attempts (idea, test, kind, day, score, out_of, passed, clock, "
+                    "way, items) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (a["idea"], a["test"], a["kind"], a["day"], a["score"], a["out_of"],
+                     int(a["passed"]), a.get("clock"), a.get("way"), json.dumps(a.get("items", []))))
+            for s in seen:
+                self._write_seen(s)
+            for key, value in (meta or {}).items():
+                if value is None:
+                    self._db.execute("DELETE FROM meta WHERE key = ?", (key,))
+                else:
+                    self._db.execute(
+                        "INSERT INTO meta (key, value) VALUES (?, ?) "
+                        "ON CONFLICT (key) DO UPDATE SET value = excluded.value", (key, value))
+            if block is not None:
+                self._db.execute(
+                    "INSERT INTO idea_block (id, data) VALUES (1, ?) "
+                    "ON CONFLICT (id) DO UPDATE SET data = excluded.data", (json.dumps(block),))
+
+    def _write_idea_state(self, state: dict):
+        values = [json.dumps(state[c]) if c in _STATE_JSON else state[c] for c in _STATE_COLUMNS]
+        marks = ", ".join("?" for _ in _STATE_COLUMNS)
+        updates = ", ".join(f"{c} = excluded.{c}" for c in _STATE_COLUMNS if c != "idea")
+        self._db.execute(
+            f"INSERT INTO idea_state ({', '.join(_STATE_COLUMNS)}) VALUES ({marks}) "
+            f"ON CONFLICT (idea) DO UPDATE SET {updates}", values)
+
+    def _write_seen(self, s: dict):
+        key = f"{s['idea']}:{s['test']}:{s['item']}"
+        row = self._db.execute("SELECT times FROM idea_seen WHERE key = ?", (key,)).fetchone()
+        right = None if s.get("right") is None else int(bool(s["right"]))
+        if row is None:
+            self._db.execute(
+                "INSERT INTO idea_seen (key, idea, test, first_day, last_day, times, last_right) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (key, s["idea"], s["test"], s["day"], s["day"], 1 if s.get("shown", True) else 0,
+                 right or 0))
+            return
+        self._db.execute(
+            "UPDATE idea_seen SET last_day = ?, times = times + ?, "
+            "last_right = COALESCE(?, last_right) WHERE key = ?",
+            (s["day"], 1 if s.get("shown", True) else 0, right, key))
+
+
+def _state_dict(row) -> dict:
+    out = dict(row)
+    for column in _STATE_JSON:
+        out[column] = json.loads(out[column])
+    return out
 
 
 def drop_from_saved_session(store: Store) -> None:

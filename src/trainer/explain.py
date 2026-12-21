@@ -152,7 +152,19 @@ def explain_tried(drill: Drill, uci: str, engine: chess.engine.SimpleEngine) -> 
 
 def _explain_move(drill: Drill, uci: str, engine: chess.engine.SimpleEngine,
                   lead: str) -> str | None:
-    found = _board_and_move(_fen(drill), uci)
+    return explain_fen_move(_fen(drill), uci, engine, lead, drill.mate_in)
+
+
+def explain_fen_move(fen: str, uci: str, engine: chess.engine.SimpleEngine,
+                     lead: str = "You played {san}.", mate_in: int | None = None,
+                     their: bool = False) -> str | None:
+    """What a move in `fen` allowed, or None when nothing can be proven.
+
+    The logic of explain_played for any position: the idea tests and "try your own move" use it.
+    `mate_in` is the forced mate the position has (1 to 3) when it is known. With `their`, the
+    mover's pieces are called "their" (the player is the other side).
+    """
+    found = _board_and_move(fen, uci)
     if not found:
         return None
     board, move = found
@@ -168,7 +180,7 @@ def _explain_move(drill: Drill, uci: str, engine: chess.engine.SimpleEngine,
     if board.is_stalemate():
         return f"{lead} After {san} the king has no move and is not in check: stalemate, a draw."
     after = evaluate(engine, board, mover)
-    if drill.mate_in and still_mating is not None and still_mating <= 3:
+    if mate_in and still_mating is not None and still_mating <= 3:
         later = moves_to_mate(after.mate)
         if later is None or later > 3:
             return f"{lead} It gives up a forced checkmate in {still_mating}."
@@ -185,10 +197,11 @@ def _explain_move(drill: Drill, uci: str, engine: chess.engine.SimpleEngine,
         return f"{lead} After it, {reply_san} is checkmate."
     if board.is_capture(reply) and victim and victim.color == mover:
         points = PIECE_POINTS.get(victim.piece_type, 0)
-        loss = line_gain(chess.Board(_fen(drill)), [uci] + [m.uci() for m in after.pv], mover)
+        loss = line_gain(chess.Board(fen), [uci] + [m.uci() for m in after.pv], mover)
         if points >= 3 and loss is not None and loss <= -MIN_GAIN:
             # The size of the loss is not stated: it moves with the depth searched.
-            return (f"{lead} After it, {reply_san} takes your {PIECE_NAMES[victim.piece_type]} "
+            owner = "their" if their else "your"
+            return (f"{lead} After it, {reply_san} takes {owner} {PIECE_NAMES[victim.piece_type]} "
                     f"on {chess.square_name(reply.to_square)}.")
     return None
 

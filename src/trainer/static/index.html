@@ -25,6 +25,15 @@
       <ol id="lessons" class="lessons"></ol>
       <p id="session-note" class="quiet"></p>
       <button type="button" id="start" class="primary big"></button>
+      <section id="idea-card" class="idea-card" aria-labelledby="idea-card-title" hidden>
+        <h2 id="idea-card-title">Idea of the day</h2>
+        <p id="idea-card-text"></p>
+        <p id="idea-card-note" class="quiet"></p>
+        <div class="actions">
+          <button type="button" id="idea-card-start" class="primary"></button>
+          <a id="ideas-link" href="#/ideas">All seven ideas</a>
+        </div>
+      </section>
       <p class="sheet-link"><a href="/sheet">Before-game sheet</a><span class="quiet"> Opening cards to read before a game.</span></p>
       <section id="progress-home" class="progress" aria-labelledby="progress-title" hidden>
         <h2 id="progress-title">Your real games</h2>
@@ -69,6 +78,43 @@
       </div>
     </section>
 
+    <section id="ideas" hidden aria-labelledby="ideas-title">
+      <h1 id="ideas-title" tabindex="-1">Seven ideas</h1>
+      <p class="quiet">Learn the rule, prove it, spot it. Each idea has a lesson and three tests: Know, Explain and Spot.</p>
+      <p id="ideas-note" class="quiet" role="status"></p>
+      <ol id="ideas-list" class="ideas"></ol>
+      <button type="button" id="ideas-home" class="big">Back to start</button>
+    </section>
+
+    <section id="idea" hidden aria-label="Idea">
+      <div class="board-wrap" id="idea-board-wrap">
+        <div id="idea-board" role="group" aria-label="Chess board"></div>
+      </div>
+      <div class="panel">
+        <p id="idea-progress" class="where"></p>
+        <p id="idea-angle" class="quiet"></p>
+        <p id="idea-role" class="role" hidden></p>
+        <h1 id="idea-prompt" tabindex="-1"></h1>
+        <div id="idea-claims" class="claims"></div>
+        <div id="idea-reteach" class="reteach" hidden></div>
+        <div id="idea-clock" class="clock" hidden role="timer">
+          <div class="clock-track"><i id="idea-clock-bar"></i></div>
+          <span id="idea-clock-text" class="quiet"></span>
+        </div>
+        <div id="idea-options" class="options" role="group" aria-label="Answers" hidden></div>
+        <div id="idea-message" class="message" role="status" aria-live="polite"></div>
+        <div id="idea-why" class="reveal" hidden></div>
+        <div id="idea-error" class="message error" role="alert" hidden>
+          <p id="idea-error-text"></p>
+          <button type="button" id="idea-retry" class="primary">Try again</button>
+        </div>
+        <div id="idea-reveal" class="reveal" hidden></div>
+        <div id="idea-result" class="result" hidden></div>
+        <div id="idea-done" class="result" hidden></div>
+        <div id="idea-actions" class="actions"></div>
+      </div>
+    </section>
+
     <section id="end" hidden aria-labelledby="end-title">
       <h1 id="end-title" tabindex="-1"></h1>
       <p id="end-message" class="quiet"></p>
@@ -77,6 +123,7 @@
         <p id="tomorrow"></p>
         <p class="habit"><span>For your next game</span><strong id="habit"></strong></p>
       </div>
+      <button type="button" id="end-idea" class="big" hidden>Continue with today's idea (about 15 minutes)</button>
       <button type="button" id="back" class="primary big">Back to start</button>
     </section>
   </main>

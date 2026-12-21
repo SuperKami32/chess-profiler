@@ -24,9 +24,12 @@ include = ["src*"]
 
 [tool.setuptools.package-data]
 "src.trainer" = ["static/**/*"]
+"src.trainer.ideas" = ["puzzles/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "-m 'not slow'"
 markers = [
     "engine: needs the Stockfish binary (skipped when it is missing)",
+    "slow: the full check of every Spot puzzle (about a thousand searches) and the depth-20 play-through of every Explain item; run it with -m slow",
 ]

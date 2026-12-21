@@ -104,6 +104,43 @@ def judge_move(engine: chess.engine.SimpleEngine, drill, fen: str, uci: str) -> 
     return Verdict(passed, False, win_before, after.win, mate_after)
 
 
+def judge_free_move(engine: chess.engine.SimpleEngine, fen: str, uci: str,
+                    mate_within: int | None = None) -> Verdict:
+    """Judge a move in `fen` by its win chance alone, as the idea tests and "try your own move" do.
+
+    The move holds when its win chance is within PASS_TOLERANCE of the best move's (depth 16); a
+    close call is searched again at RECHECK_DEPTH. A move that keeps a forced mate is never punished.
+    With `mate_within` (a mate goal), the move must give mate or keep a forced mate in at most that
+    many more moves of the same side. Raises ValueError for an illegal move.
+    """
+    board = chess.Board(fen)
+    move = _legal_move(board, uci)
+    color = board.turn
+    before = board.copy(stack=False)
+    win_before = evaluate(engine, board, color).win
+    board.push(move)
+    if board.is_checkmate():
+        return Verdict(True, True, win_before, 1.0, 0)
+    after = evaluate(engine, board, color)
+    mate_after = moves_to_mate(after.mate)
+
+    def decide(win_b: float, win_a: float, mate_a: int | None) -> bool:
+        if mate_within is not None:
+            return mate_a is not None and mate_a <= mate_within
+        return win_a >= win_b - PASS_TOLERANCE or mate_a is not None
+
+    passed = decide(win_before, after.win, mate_after)
+    if not passed:
+        close = (mate_within is not None
+                 or win_before - after.win < PASS_TOLERANCE + RECHECK_BAND)
+        if close:  # two depth-16 searches are noisy: a close call is judged again, deeper
+            win_before = evaluate(engine, before, color, RECHECK_DEPTH).win
+            after = evaluate(engine, board, color, RECHECK_DEPTH)
+            mate_after = moves_to_mate(after.mate)
+            passed = decide(win_before, after.win, mate_after)
+    return Verdict(passed, False, win_before, after.win, mate_after)
+
+
 def _takes_material(board: chess.Board, move: chess.Move) -> bool:
     """The side to move takes something loose or worth more than the piece taking it."""
     if not board.is_capture(move):

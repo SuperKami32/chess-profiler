@@ -8,12 +8,14 @@ import {
     PromotionDialog, PROMOTION_DIALOG_RESULT_TYPE
 } from "./vendor/cm-chessboard/src/extensions/promotion-dialog/PromotionDialog.js"
 
+import {initIdeas, leave as leaveIdeas, routeFromHash, drawCard} from "./ideas.js"
+
 const ASSETS = "/static/vendor/cm-chessboard/assets/"
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches
 const FILES = "abcdefgh"
 
 const $ = (id) => document.getElementById(id)
-const screens = {home: $("home"), drill: $("drill"), end: $("end")}
+const screens = {home: $("home"), drill: $("drill"), end: $("end"), ideas: $("ideas"), idea: $("idea")}
 
 // What each button does. `primary` is the one clear next step.
 const BUTTONS = {
@@ -59,12 +61,15 @@ async function request(path, body) {
 
 // --- Screens ---
 
-function show(name) {
+function show(name, hash) {
     for (const [key, el] of Object.entries(screens)) {
         el.hidden = key !== name
     }
+    if (name !== "ideas" && name !== "idea") {
+        leaveIdeas()
+    }
     $("brand").setAttribute("aria-current", name === "home" ? "page" : "false")
-    history.replaceState(null, "", name === "drill" ? "#practice" : location.pathname)
+    history.replaceState(null, "", hash ?? (name === "drill" ? "#practice" : location.pathname))
 }
 
 function announce(text) {
@@ -148,6 +153,7 @@ function drawHome(home) {
     $("session-note").textContent = session.message && session.state !== "done"
         ? `${note} ${session.message}` : note
     drawProgress(home)
+    drawCard(home.idea)
 }
 
 function drawProgress(home) {
@@ -365,6 +371,7 @@ function drawEnd(v) {
     $("end-message").textContent = rest.join(" ")
     const summary = $("end-summary")
     summary.hidden = !v.summary
+    $("end-idea").hidden = !v.summary
     if (v.summary) {
         $("practised").replaceChildren(...v.summary.practised.map((row) => {
             const item = document.createElement("li")
@@ -643,7 +650,18 @@ $("start").addEventListener("click", startSession)
 $("brand").addEventListener("click", loadHome)
 $("back").addEventListener("click", loadHome)
 
+initIdeas({request, show, announce, unreachableText, loadHome})
+
+window.addEventListener("hashchange", async () => { // an idea address typed or followed while the page is open
+    if (!(await routeFromHash(location.hash)) && !location.hash) {
+        await loadHome()
+    }
+})
+
 async function boot() {
+    if (await routeFromHash(location.hash)) {
+        return
+    }
     if (location.hash === "#practice") { // a refresh in the middle of practice
         try {
             const result = await request("/api/session")
